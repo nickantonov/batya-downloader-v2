@@ -1,0 +1,199 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+* { scrollbar-width: thin; scrollbar-color: #334155 transparent; }
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+
+body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+
+/* ── Native window drag ── */
+.drag-region {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* ── Custom Title Bar ── */
+.titlebar {
+  -webkit-app-region: no-drag;
+  user-select: none;
+  cursor: default;
+}
+.titlebar-btn {
+  width: 46px; height: 100%;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: #94a3b8; transition: all 0.1s;
+  border: none; background: transparent; outline: none; cursor: pointer;
+}
+.titlebar-btn:hover { background: rgba(255,255,255,0.08); color: #e2e8f0; }
+.titlebar-btn:active { background: rgba(255,255,255,0.12); }
+.titlebar-btn-close:hover { background: #e81123; color: #fff; }
+.titlebar-btn-close:active { background: #c42b1c; color: #fff; }
+
+body.dragging, body.dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
+/* ── Nav ── */
+.nav-item {
+  display: flex; align-items: center; gap: 0.5rem;
+  padding: 0.45rem 0.75rem; margin: 0.1rem 0.5rem;
+  border-radius: 0.5rem; font-size: 0.8rem;
+  color: #94a3b8; transition: all 0.15s;
+}
+.nav-item:hover { background: #1e293b; color: #e2e8f0; }
+.nav-item.active { background: linear-gradient(135deg, #0891b2, #3b82f6); color: #fff; font-weight: 600; }
+
+/* ── Sidebar action ── */
+.sidebar-action {
+  display: flex; align-items: center; gap: 0.5rem;
+  padding: 0.4rem 0.6rem; width: 100%;
+  border-radius: 0.4rem; font-size: 0.75rem;
+  color: #94a3b8; transition: all 0.15s; text-align: left;
+}
+.sidebar-action:hover { background: #1e293b; color: #e2e8f0; }
+
+/* ── Buttons ── */
+.btn-primary {
+  display: flex; align-items: center; gap: 0.35rem;
+  padding: 0.5rem 1rem; border-radius: 0.5rem;
+  background: linear-gradient(135deg, #0891b2, #3b82f6);
+  color: #fff; font-size: 0.8rem; font-weight: 600;
+  transition: all 0.2s; white-space: nowrap;
+}
+.btn-primary:hover { filter: brightness(1.15); transform: translateY(-1px); }
+.btn-primary:active { transform: translateY(0); }
+
+.btn-secondary {
+  display: flex; align-items: center; gap: 0.35rem;
+  padding: 0.5rem 0.75rem; border-radius: 0.5rem;
+  border: 1px solid #374151; background: transparent;
+  color: #d1d5db; font-size: 0.8rem; transition: all 0.15s;
+  white-space: nowrap;
+}
+.btn-secondary:hover { background: #1e293b; border-color: #4b5563; }
+
+.btn-download {
+  display: flex; align-items: center; justify-content: center; gap: 0.5rem;
+  padding: 0.75rem 1.5rem; border-radius: 0.75rem;
+  background: linear-gradient(135deg, #0891b2 0%, #3b82f6 50%, #8b5cf6 100%);
+  color: #fff; font-size: 0.9rem; font-weight: 700;
+  letter-spacing: 0.05em; transition: all 0.25s;
+  box-shadow: 0 4px 20px rgba(8,145,178,0.3);
+}
+.btn-download:hover { filter: brightness(1.15); transform: translateY(-2px); box-shadow: 0 6px 25px rgba(8,145,178,0.4); }
+.btn-download:active { transform: translateY(0); }
+
+/* ── Tabs ── */
+.tab-btn {
+  flex: 1; padding: 0.4rem 0; border-radius: 0.4rem;
+  font-size: 0.75rem; font-weight: 500; color: #94a3b8;
+  transition: all 0.15s; text-align: center;
+}
+.tab-btn:hover { color: #e2e8f0; }
+.tab-btn.active { background: #0891b2; color: #fff; font-weight: 600; }
+
+/* ── Select ── */
+.select-field {
+  background: #0a0e1a; border: 1px solid #374151;
+  border-radius: 0.5rem; padding: 0.3rem 0.5rem;
+  font-size: 0.75rem; color: #e2e8f0;
+  outline: none; min-width: 120px;
+}
+.select-field:focus { border-color: #0891b2; }
+
+/* ── Platform icons ── */
+.platform-icon {
+  width: 1.75rem; height: 1.75rem; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; transition: all 0.15s;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+}
+.platform-icon:hover { transform: scale(1.2); filter: brightness(1.2); }
+
+/* ── Service pill ── */
+.service-pill {
+  display: flex; align-items: center; gap: 0.4rem;
+  padding: 0.35rem 0.65rem; border-radius: 0.5rem;
+  border: 1px solid #374151; font-size: 0.72rem;
+  color: #d1d5db; cursor: pointer; transition: all 0.15s;
+  white-space: nowrap;
+}
+.service-pill:hover { border-color: #0891b2; background: #111827; }
+.service-pill .dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; }
+
+/* ── Queue row ── */
+.queue-row { transition: background 0.15s; }
+.queue-row:hover { background: #1a2236; }
+
+/* ── Progress bar ── */
+.progress-track {
+  height: 6px; background: #1e293b; border-radius: 3px; overflow: hidden;
+}
+.progress-fill {
+  height: 100%; border-radius: 3px; transition: width 0.3s;
+  background: linear-gradient(90deg, #0891b2, #3b82f6);
+}
+.progress-fill.done { background: linear-gradient(90deg, #22c55e, #16a34a); }
+.progress-fill.error { background: linear-gradient(90deg, #ef4444, #dc2626); }
+
+/* ── Spinner ── */
+.spinner {
+  width: 28px; height: 28px; border: 3px solid #1e293b;
+  border-top-color: #0891b2; border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ── Status badges ── */
+.badge {
+  display: inline-flex; padding: 0.15rem 0.4rem;
+  border-radius: 0.25rem; font-size: 0.65rem; font-weight: 600;
+}
+.badge-video { background: #1e3a5f; color: #60a5fa; }
+.badge-audio { background: #3b1f4a; color: #c084fc; }
+.badge-done  { background: #14532d; color: #4ade80; }
+.badge-error { background: #450a0a; color: #f87171; }
+.badge-queue { background: #1e293b; color: #94a3b8; }
+
+/* ── Queue action btns ── */
+.queue-action {
+  width: 1.5rem; height: 1.5rem; border-radius: 0.25rem;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: #64748b; transition: all 0.15s;
+}
+.queue-action:hover { background: #1e293b; color: #e2e8f0; }
+.queue-action.danger:hover { color: #f87171; }
+
+/* ── Queue filter ── */
+.queue-filter {
+  padding: 0.3rem 0.65rem; border-radius: 0.4rem;
+  font-size: 0.7rem; color: #94a3b8; border: 1px solid #374151;
+  background: transparent; transition: all 0.15s;
+}
+.queue-filter:hover { background: #1e293b; color: #e2e8f0; }
+.queue-filter.active { background: #0891b2; color: #fff; border-color: #0891b2; }
+
+/* ── Resize handles ── */
+.resize-handle {
+  position: fixed;
+  z-index: 2147483647;
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-app-region: no-drag;
+}
+.resize-top { top: 0; left: 18px; right: 18px; height: 6px; cursor: ns-resize; }
+.resize-bottom { bottom: 0; left: 18px; right: 18px; height: 6px; cursor: ns-resize; }
+.resize-left { left: 0; top: 18px; bottom: 18px; width: 6px; cursor: ew-resize; }
+.resize-right { right: 0; top: 18px; bottom: 18px; width: 6px; cursor: ew-resize; }
+.resize-top-left { top: 0; left: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+.resize-top-right { top: 0; right: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+.resize-bottom-left { bottom: 0; left: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+.resize-bottom-right { bottom: 0; right: 0; width: 12px; height: 12px; cursor: nwse-resize; }
