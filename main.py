@@ -365,13 +365,16 @@ class Api:
 
 
 def _make_ico():
-    """Генерирует logo.ico из logo.png."""
+    """Генерирует logo.ico из logo.png через Pillow."""
     if LOGO_ICO.exists():
         return LOGO_ICO
     if not LOGO_PNG.exists():
         return None
     try:
         from PIL import Image
+    except ImportError:
+        return None
+    try:
         img = Image.open(LOGO_PNG).convert("RGBA")
         sizes = [(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
         img.save(str(LOGO_ICO), format="ICO", sizes=sizes)
