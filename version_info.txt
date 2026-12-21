@@ -1,0 +1,34 @@
+# UTF-8
+#
+# VSVersionInfo for Batya Downloader (PyInstaller --version-file)
+#
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=(2, 0, 0, 0),
+    prodvers=(2, 0, 0, 0),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo([
+      StringTable(
+        '041904B0',
+        [
+          StringStruct('CompanyName', 'Borodachamba Studio'),
+          StringStruct('FileDescription', 'Батя Downloader — загрузчик видео и аудио'),
+          StringStruct('FileVersion', '2.0.0.0'),
+          StringStruct('InternalName', 'BatyaDownloader'),
+          StringStruct('LegalCopyright', '© 2026 Borodachamba Studio by Nick Antonov. Licensed under GNU GPL v3.'),
+          StringStruct('OriginalFilename', 'BatyaDownloader.exe'),
+          StringStruct('ProductName', 'Батя Downloader'),
+          StringStruct('ProductVersion', '2.0.0')
+        ]
+      )
+    ]),
+    VarFileInfo([VarStruct('Translation', [1049, 1200])])
+  ]
+)

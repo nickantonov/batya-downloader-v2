@@ -6,6 +6,8 @@ import threading
 import json
 import socket
 
+from backend.applog import log as _file_log
+
 # Таймаут по умолчанию для сетевых операций (30 сек)
 socket.setdefaulttimeout(30)
 
@@ -18,7 +20,8 @@ def _yt():
 
 def _ffmpeg_path():
     if getattr(sys, "frozen", False):
-        return os.path.join(sys._MEIPASS, "ffmpeg.exe")
+        bundled = os.path.join(sys._MEIPASS, "ffmpeg.exe")
+        return bundled if os.path.isfile(bundled) else None
     bin_ff = os.path.join(os.path.dirname(os.path.dirname(__file__)), "bin", "ffmpeg.exe")
     if os.path.isfile(bin_ff):
         return bin_ff
@@ -46,6 +49,7 @@ def _retryable_error(msg: str) -> bool:
     low = msg.lower()
     return any(k in low for k in [
         "403", "forbidden", "unable to download", "no video formats",
+        "requested format is not available", "format is not available",
         "video unavailable", "sign in", "bot", "network", "connection",
         "urlopen", "http error", "incomplete",
     ])
@@ -69,6 +73,8 @@ def _human_error(msg: str) -> str:
         return "YouTube заблокировал запрос. Попробуйте позже."
     if "no video formats" in low:
         return "Видео недоступно или является приватным."
+    if "requested format is not available" in low or "format is not available" in low:
+        return "Формат недоступен для этого видео. Попробуйте другое качество."
     if "sign in" in low:
         return "Видео требует авторизации на платформе."
     if "network" in low or "connection" in low:
@@ -130,10 +136,10 @@ def get_video_info(url: str) -> dict:
 
 _tasks = {}
 _tasks_lock = threading.Lock()
+_callbacks = {}
 
 
-def start_download(url, output_dir, quality, task_id=None, on_progress=None, on_done=None, on_error=None):
-    """Запускает скачивание в отдельном потоке. Возвращает task_id."""
+def _create_task(url, output_dir, quality, task_id=None):
     if not task_id:
         task_id = str(uuid.uuid4())[:8]
 
@@ -152,10 +158,46 @@ def start_download(url, output_dir, quality, task_id=None, on_progress=None, on_
     }
     with _tasks_lock:
         _tasks[task_id] = task
+    return task_id
 
+
+def _launch_task(task_id):
+    with _tasks_lock:
+        task = _tasks.get(task_id)
+        if not task or task["status"] != "queued":
+            return False
+        task["status"] = "downloading"
+        on_progress, on_done, on_error = _callbacks.get(task_id, (None, None, None))
     t = threading.Thread(target=_download_worker, args=(task, on_progress, on_done, on_error), daemon=True)
     t.start()
+    return True
+
+
+def start_download(url, output_dir, quality, task_id=None, on_progress=None, on_done=None, on_error=None):
+    """Создаёт задачу и сразу запускает скачивание. Возвращает task_id."""
+    task_id = _create_task(url, output_dir, quality, task_id)
+    _callbacks[task_id] = (on_progress, on_done, on_error)
+    _launch_task(task_id)
     return task_id
+
+
+def enqueue_download(url, output_dir, quality, task_id=None, on_progress=None, on_done=None, on_error=None):
+    """Добавляет задачу в очередь без запуска. Возвращает task_id."""
+    task_id = _create_task(url, output_dir, quality, task_id)
+    _callbacks[task_id] = (on_progress, on_done, on_error)
+    return task_id
+
+
+def start_task(task_id: str) -> bool:
+    """Запускает задачу из очереди. Возвращает True, если задача запущена."""
+    return _launch_task(task_id)
+
+
+def start_all_queued() -> list:
+    """Запускает все задачи в статусе queued. Возвращает список запущенных id."""
+    with _tasks_lock:
+        ids = [tid for tid, t in _tasks.items() if t["status"] == "queued"]
+    return [tid for tid in ids if _launch_task(tid)]
 
 
 def cancel_download(task_id: str) -> bool:
@@ -166,6 +208,20 @@ def cancel_download(task_id: str) -> bool:
         task["status"] = "cancelled"
         return True
     return False
+
+
+def remove_download(task_id: str) -> bool:
+    """Удаляет задачу из очереди (активную — предварительно отменяет)."""
+    with _tasks_lock:
+        task = _tasks.pop(task_id, None)
+    if not task:
+        return False
+    task["removed"] = True
+    task["cancel"].set()
+    if task.get("status") not in ("done", "error"):
+        task["status"] = "cancelled"
+    _callbacks.pop(task_id, None)
+    return True
 
 
 def get_task(task_id: str) -> dict:
@@ -181,21 +237,67 @@ def get_all_tasks() -> list:
         return [{k: v for k, v in t.items() if k != "cancel"} for t in _tasks.values()]
 
 
+def _pick_output_file(output_dir, before_files, current=""):
+    try:
+        new_files = [
+            os.path.join(output_dir, name)
+            for name in os.listdir(output_dir)
+            if name not in before_files and os.path.isfile(os.path.join(output_dir, name))
+        ]
+    except Exception:
+        new_files = []
+    if new_files:
+        new_files.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+        return new_files[0]
+    return current or ""
+
+
+def _finish_task(task, on_done):
+    if task["status"] in ("done", "cancelled", "error"):
+        return
+    task["status"] = "done"
+    task["progress"] = 1.0
+    task["speed"] = "Завершено"
+    task["eta"] = ""
+    if not task.get("filename"):
+        task["filename"] = task["url"]
+    _file_log(f"DONE id={task['id']} url={task.get('url')} file={task.get('filename')}")
+    if on_done:
+        on_done(task)
+
+
+def _fail_task(task, msg, on_error):
+    if task["status"] == "cancelled":
+        return
+    task["status"] = "error"
+    task["error"] = msg
+    _file_log(f"FAIL id={task['id']} url={task.get('url')} quality={task.get('quality')} msg={msg}")
+    if on_error:
+        on_error(task, msg)
+
+
 def _download_worker(task, on_progress, on_done, on_error):
     url = task["url"]
     output_dir = task["output_dir"]
     quality = task["quality"]
     cancel = task["cancel"]
 
+    if cancel.is_set() or task.get("removed"):
+        task["status"] = "cancelled"
+        return
+
     try:
         os.makedirs(output_dir, exist_ok=True)
     except Exception as e:
         print(f"[Batya] Ошибка создания папки: {e}", flush=True)
-        task["status"] = "error"
-        task["error"] = str(e)
-        if on_error:
-            on_error(task, str(e))
+        _fail_task(task, str(e), on_error)
         return
+
+    before_files = set()
+    try:
+        before_files = set(os.listdir(output_dir))
+    except Exception:
+        pass
 
     task["status"] = "downloading"
     task["progress"] = 0
@@ -203,9 +305,10 @@ def _download_worker(task, on_progress, on_done, on_error):
         on_progress(task)
 
     print(f"[Batya] Начинаю скачивание: {url} | quality={quality} | dir={output_dir}", flush=True)
+    _file_log(f"START id={task['id']} url={url} quality={quality} dir={output_dir} frozen={getattr(sys, 'frozen', False)} ffmpeg={_ffmpeg_path()}")
 
     def progress_hook(d):
-        if cancel.is_set():
+        if cancel.is_set() or task.get("removed"):
             raise Exception("cancelled")
         status = d.get("status", "")
         if status == "downloading":
@@ -228,34 +331,18 @@ def _download_worker(task, on_progress, on_done, on_error):
                 on_progress(task)
         elif status == "finished":
             task["progress"] = 1.0
-            task["speed"] = "Завершено"
-            task["eta"] = ""
-            task["filename"] = d.get("filename", "") or d.get("filepath", "")
-            if task["status"] not in ("done", "cancelled"):
-                task["status"] = "done"
-                if on_done:
-                    on_done(task)
-            elif on_progress:
+            if on_progress:
                 on_progress(task)
 
     def postprocessor_hook(d):
-        if d.get("status") == "finished":
-            filepath = d.get("filepath", "")
-            task["filename"] = filepath
-            if task["status"] not in ("done", "cancelled"):
-                task["status"] = "done"
-                task["progress"] = 1.0
-                if on_done:
-                    on_done(task)
+        if d.get("status") == "finished" and (d.get("filepath") or d.get("filename")):
+            task["filename"] = d.get("filepath") or d.get("filename") or ""
 
     try:
         yt = _yt()
     except Exception as e:
-        print(f"[Batya] yt-dlp не найден: {e}")
-        task["status"] = "error"
-        task["error"] = "yt-dlp не установлен"
-        if on_error:
-            on_error(task, "yt-dlp не установлен")
+        print(f"[Batya] yt-dlp не найден: {e}", flush=True)
+        _fail_task(task, "yt-dlp не установлен", on_error)
         return
 
     fmt = QUALITY_FORMATS.get(quality, QUALITY_FORMATS["1080p"])
@@ -283,35 +370,30 @@ def _download_worker(task, on_progress, on_done, on_error):
     if ffpath:
         ydl_opts["ffmpeg_location"] = os.path.dirname(ffpath)
 
+    def mark_done():
+        task["filename"] = _pick_output_file(output_dir, before_files, task.get("filename", ""))
+        _finish_task(task, on_done)
+
     try:
         if _is_youtube(url):
-            ok = _try_with_clients(yt, url, ydl_opts, cancel, task, on_progress, on_done, on_error)
-            if ok and task["status"] not in ("done", "cancelled", "error", "healing"):
-                task["status"] = "done"
-                task["progress"] = 1.0
-                task["speed"] = "Завершено"
-                if not task.get("filename"):
-                    task["filename"] = url
-                if on_done:
-                    on_done(task)
+            ok = _try_with_clients(
+                yt, url, ydl_opts, cancel, task, on_progress, on_done, on_error,
+                output_dir=output_dir, before_files=before_files,
+            )
+            if ok:
+                mark_done()
         else:
             try:
                 print(f"[Batya] Скачиваю (не-YouTube): {url}", flush=True)
                 with yt.YoutubeDL(ydl_opts) as ydl:
                     ydl.download([url])
                 print(f"[Batya] Скачивание завершено: {url}", flush=True)
-                if task["status"] not in ("done", "cancelled", "error", "healing"):
-                    task["status"] = "done"
-                    task["progress"] = 1.0
-                    task["speed"] = "Завершено"
-                    if not task.get("filename"):
-                        task["filename"] = url
-                    if on_done:
-                        on_done(task)
+                mark_done()
             except Exception as e:
                 msg = str(e)
-                print(f"[Batya] Ошибка скачивания: {msg[:200]}")
-                if cancel.is_set():
+                print(f"[Batya] Ошибка скачивания: {msg[:200]}", flush=True)
+                _file_log(f"ERROR id={task['id']} raw={msg[:800]}")
+                if cancel.is_set() or task.get("removed"):
                     task["status"] = "cancelled"
                     return
                 if _retryable_error(msg):
@@ -319,41 +401,29 @@ def _download_worker(task, on_progress, on_done, on_error):
                     try:
                         with yt.YoutubeDL(ydl_opts) as ydl:
                             ydl.download([url])
-                        if task["status"] not in ("done", "cancelled", "error", "healing"):
-                            task["status"] = "done"
-                            task["progress"] = 1.0
-                            task["speed"] = "Завершено"
-                            if not task.get("filename"):
-                                task["filename"] = url
-                            if on_done:
-                                on_done(task)
+                        mark_done()
                     except Exception as e2:
-                        if cancel.is_set():
+                        if cancel.is_set() or task.get("removed"):
                             task["status"] = "cancelled"
                             return
-                        _try_heal(msg, url, ydl_opts, cancel, task, on_progress, on_done, on_error)
+                        _try_heal(
+                            msg, url, ydl_opts, cancel, task, on_progress, on_done, on_error,
+                            output_dir=output_dir, before_files=before_files,
+                        )
                         return
                 else:
-                    if on_error:
-                        on_error(task, _human_error(msg))
-                    task["status"] = "error"
-                    task["error"] = _human_error(msg)
+                    _fail_task(task, _human_error(msg), on_error)
     except Exception as e:
-        print(f"[Batya] Критическая ошибка в worker: {e}")
-        task["status"] = "error"
-        task["error"] = str(e)[:200]
-        if on_error:
-            on_error(task, str(e)[:200])
+        print(f"[Batya] Критическая ошибка в worker: {e}", flush=True)
+        _fail_task(task, str(e)[:200], on_error)
         return
 
-    if task["status"] not in ("done", "cancelled", "error", "healing"):
-        task["status"] = "done"
-        task["progress"] = 1.0
-        if on_done:
-            on_done(task)
+    if task["status"] not in ("done", "cancelled", "error"):
+        mark_done()
 
 
-def _try_with_clients(yt, url, ydl_opts, cancel, task, on_progress, on_done, on_error):
+def _try_with_clients(yt, url, ydl_opts, cancel, task, on_progress, on_done, on_error,
+                      output_dir=None, before_files=None):
     last_msg = ""
     for i, client in enumerate(YT_CLIENT_FALLBACKS):
         if cancel.is_set():
@@ -371,6 +441,7 @@ def _try_with_clients(yt, url, ydl_opts, cancel, task, on_progress, on_done, on_
             msg = str(e)
             last_msg = msg
             print(f"[Batya] YouTube: клиент {client} не сработал: {msg[:150]}", flush=True)
+            _file_log(f"CLIENT_FAIL id={task['id']} client={client} raw={msg[:500]}")
             if not _retryable_error(msg):
                 break
             continue
@@ -381,7 +452,11 @@ def _try_with_clients(yt, url, ydl_opts, cancel, task, on_progress, on_done, on_
 
     if _healable_error(last_msg):
         print(f"[Batya] YouTube: healable error, пробуем обновить yt-dlp", flush=True)
-        _try_heal(last_msg, url, ydl_opts, cancel, task, on_progress, on_done, on_error)
+        _file_log(f"HEAL_START id={task['id']} raw={last_msg[:500]}")
+        _try_heal(
+            last_msg, url, ydl_opts, cancel, task, on_progress, on_done, on_error,
+            output_dir=output_dir, before_files=before_files,
+        )
         return False
 
     if _retryable_error(last_msg):
@@ -404,23 +479,22 @@ def _try_with_clients(yt, url, ydl_opts, cancel, task, on_progress, on_done, on_
                 continue
 
     print(f"[Batya] YouTube: все клиенты не сработали. Последняя ошибка: {last_msg[:200]}", flush=True)
-    if on_error:
-        on_error(task, _human_error(last_msg))
-    task["status"] = "error"
-    task["error"] = _human_error(last_msg)
+    _fail_task(task, _human_error(last_msg), on_error)
     return False
 
 
-def _try_heal(msg, url, ydl_opts, cancel, task, on_progress, on_done, on_error):
+def _try_heal(msg, url, ydl_opts, cancel, task, on_progress, on_done, on_error,
+              output_dir=None, before_files=None):
+    healed = False
     try:
-        import self_heal
+        from backend import self_heal
         if on_progress:
             task["status"] = "healing"
             on_progress(task)
         if self_heal.is_outdated():
             self_heal.update_yt_dlp(lambda m: None)
             for client in YT_CLIENT_FALLBACKS:
-                if cancel.is_set():
+                if cancel.is_set() or task.get("removed"):
                     task["status"] = "cancelled"
                     return
                 opts = dict(ydl_opts)
@@ -428,13 +502,20 @@ def _try_heal(msg, url, ydl_opts, cancel, task, on_progress, on_done, on_error):
                 try:
                     with _yt().YoutubeDL(opts) as ydl:
                         ydl.download([url])
-                    return
+                    healed = True
+                    break
                 except Exception:
                     continue
     except Exception:
         pass
 
-    if on_error:
-        on_error(task, _human_error(msg))
-    task["status"] = "error"
-    task["error"] = _human_error(msg)
+    if healed:
+        _file_log(f"HEAL_OK id={task['id']}")
+        task["status"] = "downloading"
+        if output_dir is not None:
+            task["filename"] = _pick_output_file(output_dir, before_files or set(), task.get("filename", ""))
+        _finish_task(task, on_done)
+        return
+
+    _file_log(f"HEAL_FAIL id={task['id']}")
+    _fail_task(task, _human_error(msg), on_error)

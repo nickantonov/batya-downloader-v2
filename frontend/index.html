@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Permissions-Policy" content="clipboard-read=(), clipboard-write=()">
-<link rel="icon" type="image/x-icon" href="/favicon.ico?v=2">
+<link rel="icon" type="image/x-icon" href="/favicon.ico?v=3">
 <title>Батя Downloader v2.0</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <script>
@@ -38,7 +38,7 @@ tailwind.config = {
 <!-- TITLE BAR -->
 <header class="titlebar flex items-center justify-between h-9 bg-[#0d1117] border-b border-gray-800 shrink-0" id="titlebar">
   <div class="flex items-center gap-2 px-3">
-    <div class="w-6 h-6 rounded-md bg-gradient-to-br from-accent to-accent2 flex items-center justify-center text-white font-bold text-xs">Б</div>
+    <img src="logo.png?v=1" alt="logo" class="w-6 h-6 rounded-md object-contain">
     <span class="font-semibold text-gray-200 text-xs tracking-wide select-none">БАТЯ DOWNLOADER</span>
     <span class="text-[9px] text-accent-light italic select-none">v2.0</span>
   </div>
@@ -244,7 +244,7 @@ tailwind.config = {
     <div class="bg-bg-card rounded-xl p-3 border border-gray-800">
       <div class="text-[10px] uppercase tracking-wider text-gray-500 mb-1.5 font-semibold">Папка сохранения</div>
       <div class="flex gap-2">
-        <input id="outputDir" type="text" class="flex-1 bg-bg-main border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-white" readonly>
+        <input id="outputDir" type="text" class="flex-1 bg-bg-main border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-white">
         <button onclick="chooseFolder()" class="btn-secondary text-xs">Изменить</button>
       </div>
     </div>
@@ -308,6 +308,7 @@ tailwind.config = {
       <button onclick="filterQueue('downloading')" class="queue-filter" data-filter="downloading">Загружаются</button>
       <button onclick="filterQueue('done')" class="queue-filter" data-filter="done">Завершены</button>
       <button onclick="filterQueue('error')" class="queue-filter" data-filter="error">Ошибки</button>
+      <button onclick="startAllQueued()" class="btn-primary text-xs ml-auto">Запустить все</button>
     </div>
     <div class="overflow-x-auto">
       <table class="w-full text-xs">
@@ -396,7 +397,7 @@ tailwind.config = {
   <div class="bg-bg-card rounded-xl p-4 border border-gray-800">
     <div class="text-[10px] uppercase tracking-wider text-gray-500 mb-3 font-semibold">Папка сохранения</div>
     <div class="flex gap-2">
-      <input id="settingsOutputDir" type="text" class="flex-1 bg-bg-main border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-white" readonly>
+      <input id="settingsOutputDir" type="text" class="flex-1 bg-bg-main border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-white">
       <button onclick="chooseFolderSettings()" class="btn-secondary text-xs">Изменить</button>
     </div>
   </div>
@@ -431,7 +432,7 @@ tailwind.config = {
     <div class="text-xs text-gray-400 space-y-1">
       <div>Батя Downloader v2.0</div>
       <div>Скачивание видео и аудио с YouTube, TikTok, Instagram и 1700+ других сайтов.</div>
-      <div class="text-gray-500">Сделано с любовью к downloader.yml</div>
+      <div class="text-gray-500">© 2026 Borodachamba Studio by Nick Antonov. Licensed under GNU GPL v3.</div>
     </div>
   </div>
 </div>
@@ -457,10 +458,10 @@ tailwind.config = {
   </div>
   <div class="flex items-center gap-3">
     <span id="footerHeal" class="hidden text-accent-light">Обновление...</span>
-    <span>От Batya Downloader v2.0</span>
+    <span>© 2026 Borodachamba Studio · Batya Downloader v2.0</span>
   </div>
 </footer>
 
-<script src="js/app.js?v=7"></script>
+<script src="js/app.js?v=11"></script>
 </body>
 </html>

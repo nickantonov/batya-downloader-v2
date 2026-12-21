@@ -33,6 +33,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('urlInput').addEventListener('input', () => {
     scheduleAutoAnalyze();
   });
+  document.getElementById('outputDir').addEventListener('change', (e) => {
+    saveOutputDir(e.target.value.trim());
+  });
+  document.getElementById('settingsOutputDir').addEventListener('change', () => {
+    saveSettings();
+  });
 });
 
 async function loadHome() {
@@ -69,7 +75,7 @@ function connectSSE() {
     try {
       const msg = JSON.parse(e.data);
       if (msg.type === 'progress') { updateTask(msg.task); }
-      else if (msg.type === 'done') { updateTask(msg.task); addToHistory(msg.task); const cfg = JSON.parse(localStorage.getItem('batya_cfg') || '{}'); if (cfg.auto_open !== false && msg.task.output_dir) openFile(msg.task.output_dir); }
+      else if (msg.type === 'done') { updateTask(msg.task); const cfg = JSON.parse(localStorage.getItem('batya_config') || '{}'); if (cfg.auto_open !== false && msg.task.output_dir) openFile(msg.task.output_dir); if (currentPage === 'history') renderHistoryPage(); }
       else if (msg.type === 'error') { handleTaskError(msg); }
       else if (msg.type === 'heal_status') { handleHealStatus(msg); }
     } catch {}
@@ -267,10 +273,20 @@ function updateDownloadBtn() {
   document.getElementById('btnDownload').disabled = !currentInfo;
 }
 
+function getSelectedQuality() {
+  return currentTab === 'audio' ? 'mp3' : currentTab === 'best' ? 'best' : document.getElementById('qualitySelect').value;
+}
+
+function saveOutputDir(path) {
+  const cfg = JSON.parse(localStorage.getItem('batya_config') || '{}');
+  cfg.output_dir = path;
+  localStorage.setItem('batya_config', JSON.stringify(cfg));
+}
+
 async function startDownload() {
   const url = document.getElementById('urlInput').value.trim();
   if (!url) return;
-  const quality = currentTab === 'audio' ? 'mp3' : currentTab === 'best' ? 'best' : document.getElementById('qualitySelect').value;
+  const quality = getSelectedQuality();
   const outputDir = document.getElementById('outputDir').value;
   document.getElementById('btnDownload').disabled = true;
   try {
@@ -289,7 +305,24 @@ async function startDownload() {
   }
 }
 
-function addToQueue() { startDownload(); }
+async function addToQueue() {
+  const url = document.getElementById('urlInput').value.trim();
+  if (!url) { showError('Вставьте ссылку'); return; }
+  const quality = getSelectedQuality();
+  const outputDir = document.getElementById('outputDir').value;
+  try {
+    const res = await fetch(`${API}/api/queue/add`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url, quality, output_dir: outputDir }),
+    });
+    const data = await res.json();
+    if (data.error) { showError(data.error); return; }
+    addTaskToUI(data.task);
+    clearUrl();
+  } catch (e) {
+    showError('Ошибка: ' + e.message);
+  }
+}
 
 // ── Queue ─────────────────────────────────────────────────────────────────
 async function checkQueue() {
@@ -307,8 +340,6 @@ function addTaskToUI(task) {
   if (idx >= 0) allTasks[idx] = task; else allTasks.unshift(task);
 
   const tbody = document.getElementById('queueBody');
-  const empty = document.getElementById('queueEmpty');
-  empty.classList.add('hidden');
   renderQueueRow(tbody, task);
   updateQueueCount();
   updateStats();
@@ -316,11 +347,11 @@ function addTaskToUI(task) {
 }
 
 function renderQueueRow(tbody, task) {
-  let row = document.getElementById(`task-${task.id}`);
+  let row = tbody.querySelector(`[data-task-id="${task.id}"]`);
   if (!row) {
     row = document.createElement('tr');
-    row.id = `task-${task.id}`;
     row.className = 'queue-row border-b border-gray-800/50';
+    row.dataset.taskId = task.id;
     tbody.prepend(row);
   }
   const plat = detectPlatformFromUrl(task.url);
@@ -333,18 +364,29 @@ function renderQueueRow(tbody, task) {
   if (task.status === 'done') progressClass = 'done';
   else if (task.status === 'error') progressClass = 'error';
   let statusBadge = '';
-  if (task.status === 'downloading') statusBadge = '<span class="badge badge-queue">Загрузка</span>';
+  if (task.status === 'queued') statusBadge = '<span class="badge badge-queue">В очереди</span>';
+  else if (task.status === 'downloading') statusBadge = '<span class="badge badge-queue">Загрузка</span>';
   else if (task.status === 'done') statusBadge = '<span class="badge badge-done">Готово</span>';
-  else if (task.status === 'error') statusBadge = '<span class="badge badge-error">Ошибка</span>';
+  else if (task.status === 'error') statusBadge = `<span class="badge badge-error" title="${(task.error || '').replace(/"/g, '&quot;')}">Ошибка</span>`;
   else if (task.status === 'healing') statusBadge = '<span class="badge badge-queue">Обновление</span>';
   else if (task.status === 'cancelled') statusBadge = '<span class="badge badge-error">Отменено</span>';
   let actions = '';
-  if (task.status === 'downloading' || task.status === 'queued') {
+  if (task.status === 'queued') {
+    actions = `<button class="queue-action" onclick="startTask('${task.id}')" title="Запустить">
+      <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button>
+      <button class="queue-action danger" onclick="removeTask('${task.id}')" title="Удалить из очереди">
+      <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>`;
+  } else if (task.status === 'downloading' || task.status === 'healing') {
     actions = `<button class="queue-action danger" onclick="cancelTask('${task.id}')" title="Отмена">
       <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button>`;
   } else if (task.status === 'done' && task.filename) {
     actions = `<button class="queue-action" onclick="openFile('${(task.output_dir || '').replace(/\\/g, '\\\\')}')" title="Открыть папку">
-      <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg></button>`;
+      <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg></button>
+      <button class="queue-action danger" onclick="removeTask('${task.id}')" title="Удалить из очереди">
+      <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>`;
+  } else if (task.status === 'done' || task.status === 'error' || task.status === 'cancelled') {
+    actions = `<button class="queue-action danger" onclick="removeTask('${task.id}')" title="Удалить из очереди">
+      <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>`;
   }
   row.innerHTML = `
     <td class="py-1.5 px-2 text-gray-500 text-[10px]">${task.id.slice(0,4)}</td>
@@ -366,14 +408,46 @@ function renderQueueRow(tbody, task) {
 function updateTask(task) { addTaskToUI(task); }
 
 function handleTaskError(msg) {
-  const row = document.getElementById(`task-${msg.task_id}`);
-  if (row) {
+  document.querySelectorAll(`[data-task-id="${msg.task_id}"]`).forEach(row => {
     const fill = row.querySelector('.progress-fill');
     if (fill) { fill.classList.add('error'); fill.style.width = '100%'; }
-  }
+  });
   const t = allTasks.find(t => t.id === msg.task_id);
   if (t) { t.status = 'error'; t.error = msg.error; }
+  if (msg.error) showErrorToast(msg.error);
   updateStats();
+  if (currentPage === 'queue') renderQueuePage();
+}
+
+function showErrorToast(message) {
+  document.querySelectorAll('.task-error-toast').forEach(el => el.remove());
+  const toast = document.createElement('div');
+  toast.className = 'task-error-toast fixed bottom-10 left-1/2 -translate-x-1/2 z-50 max-w-[85%] px-4 py-2 rounded-lg border border-red-800 bg-red-950/95 text-red-200 text-xs shadow-lg';
+  toast.textContent = message;
+  document.body.appendChild(toast);
+  setTimeout(() => toast.remove(), 8000);
+}
+
+async function startTask(taskId) {
+  try {
+    const res = await fetch(`${API}/api/queue/start`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task_id: taskId }),
+    });
+    const data = await res.json();
+    if (data.task) addTaskToUI(data.task);
+  } catch {}
+}
+
+async function startAllQueued() {
+  try {
+    const res = await fetch(`${API}/api/queue/start-all`, { method: 'POST' });
+    const data = await res.json();
+    (data.started || []).forEach(id => {
+      const t = allTasks.find(t => t.id === id);
+      if (t) { t.status = 'downloading'; addTaskToUI(t); }
+    });
+  } catch {}
 }
 
 async function cancelTask(taskId) {
@@ -383,8 +457,21 @@ async function cancelTask(taskId) {
       body: JSON.stringify({ task_id: taskId }),
     });
     allTasks = allTasks.filter(t => t.id !== taskId);
-    const row = document.getElementById(`task-${taskId}`);
-    if (row) row.remove();
+    document.querySelectorAll(`[data-task-id="${taskId}"]`).forEach(r => r.remove());
+    updateQueueCount();
+    updateStats();
+    if (currentPage === 'queue') renderQueuePage();
+  } catch {}
+}
+
+async function removeTask(taskId) {
+  try {
+    await fetch(`${API}/api/queue/remove`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task_id: taskId }),
+    });
+    allTasks = allTasks.filter(t => t.id !== taskId);
+    document.querySelectorAll(`[data-task-id="${taskId}"]`).forEach(r => r.remove());
     updateQueueCount();
     updateStats();
     if (currentPage === 'queue') renderQueuePage();
@@ -422,45 +509,31 @@ function renderQueuePage() {
   tbody.innerHTML = '';
   if (filtered.length === 0) { empty.classList.remove('hidden'); return; }
   empty.classList.add('hidden');
-  filtered.forEach(t => {
-    const row = document.createElement('tr');
-    row.className = 'queue-row border-b border-gray-800/50';
-    tbody.appendChild(row);
-    renderQueueRow(tbody, t);
-  });
+  filtered.forEach(t => renderQueueRow(tbody, t));
 }
 
 // ── History ───────────────────────────────────────────────────────────────
-function getHistory() {
-  return JSON.parse(localStorage.getItem('batya_history') || '[]');
-}
-
-function addToHistory(task) {
-  if (task.status !== 'done') return;
-  const history = getHistory();
-  const exists = history.find(h => h.id === task.id);
-  if (!exists) {
-    history.unshift({
-      id: task.id, url: task.url, filename: task.filename || '',
-      quality: task.quality, output_dir: task.output_dir || '',
-      date: new Date().toISOString(),
-    });
-    if (history.length > 200) history.pop();
-    localStorage.setItem('batya_history', JSON.stringify(history));
+async function getHistory() {
+  try {
+    const res = await fetch(`${API}/api/history`);
+    const data = await res.json();
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
   }
 }
 
-function renderHistoryPage() {
+async function renderHistoryPage() {
   const tbody = document.getElementById('historyBody');
   const empty = document.getElementById('historyEmpty');
-  const history = getHistory();
+  const history = await getHistory();
   tbody.innerHTML = '';
   if (history.length === 0) { empty.classList.remove('hidden'); return; }
   empty.classList.add('hidden');
   history.forEach(h => {
     const plat = detectPlatformFromUrl(h.url);
     const isAudio = h.quality === 'mp3';
-    const title = h.filename && h.filename.includes('\\')
+    const title = h.filename && (h.filename.includes('\\') || h.filename.includes('/'))
       ? h.filename.split(/[/\\]/).pop()
       : (h.url || '').replace(/https?:\/\/[^/]+\/?/, '').slice(0, 60) || h.url;
     const d = new Date(h.date);
@@ -487,14 +560,20 @@ function renderHistoryPage() {
   });
 }
 
-function removeFromHistory(id) {
-  const history = getHistory().filter(h => h.id !== id);
-  localStorage.setItem('batya_history', JSON.stringify(history));
+async function removeFromHistory(id) {
+  try {
+    await fetch(`${API}/api/history/remove`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+  } catch {}
   renderHistoryPage();
 }
 
-function clearHistory() {
-  localStorage.removeItem('batya_history');
+async function clearHistory() {
+  try {
+    await fetch(`${API}/api/history/clear`, { method: 'POST' });
+  } catch {}
   renderHistoryPage();
 }
 
@@ -524,19 +603,26 @@ function saveSettings() {
   document.getElementById('qualitySelect').value = cfg.quality;
 }
 
-function chooseFolderSettings() {
-  const current = document.getElementById('settingsOutputDir').value;
-  fetch(`${API}/api/pick-folder`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ initial_dir: current }),
-  })
-    .then(r => r.json())
-    .then(data => {
-      if (data.path) {
-        document.getElementById('settingsOutputDir').value = data.path;
-        saveSettings();
-      }
-    }).catch(() => {});
+async function pickFolder(initial) {
+  const a = getApi();
+  if (a?.choose_folder) {
+    try {
+      const path = await a.choose_folder(initial || '');
+      if (path) return path;
+    } catch {}
+  }
+  return null;
+}
+
+async function chooseFolderSettings() {
+  const input = document.getElementById('settingsOutputDir');
+  const path = await pickFolder(input.value);
+  if (path) {
+    input.value = path;
+    saveSettings();
+  } else if (!getApi()?.choose_folder) {
+    input.focus();
+  }
 }
 
 // ── Self-Heal ─────────────────────────────────────────────────────────────
@@ -644,21 +730,15 @@ function getDownloadFolder(task) {
   return document.getElementById('outputDir').value;
 }
 
-function chooseFolder() {
-  const current = document.getElementById('outputDir').value;
-  fetch(`${API}/api/pick-folder`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ initial_dir: current }),
-  })
-    .then(r => r.json())
-    .then(data => {
-      if (data.path) {
-        document.getElementById('outputDir').value = data.path;
-        localStorage.setItem('batya_config', JSON.stringify({
-          ...JSON.parse(localStorage.getItem('batya_config') || '{}'), output_dir: data.path,
-        }));
-      }
-    }).catch(() => {});
+async function chooseFolder() {
+  const input = document.getElementById('outputDir');
+  const path = await pickFolder(input.value);
+  if (path) {
+    input.value = path;
+    saveOutputDir(path);
+  } else if (!getApi()?.choose_folder) {
+    input.focus();
+  }
 }
 
 async function openDownloadFolder() {

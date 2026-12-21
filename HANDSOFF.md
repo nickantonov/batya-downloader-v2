@@ -234,4 +234,18 @@ python -c "from backend.app import app; app.run(port=5000)"
 
 ```
 6efcb99  Batya Downloader v2.0 — pywebview frameless, SSE, drag/resize, clipboard, favicon, auto-open folder, DRM error handling
+dd6e8d6  Add HANDSOFF.md — project status: demo
+edef0e3  V2: skeleton + PIL guard + tests
 ```
+
+## Тесты
+
+```bash
+python -m pytest tests -q
+```
+
+Покрытие: `tests/test_main.py` (структура, PIL guard `_make_ico`),
+`tests/test_platforms.py` (detect_platform, is_blocked, is_valid_url),
+`tests/test_downloader.py` (_human_error, retry/healable, задачи без сети),
+`tests/test_app.py` (Flask API через test_client),
+`tests/test_self_heal.py` (compare, _wheel_url, update_yt_dlp без сети).

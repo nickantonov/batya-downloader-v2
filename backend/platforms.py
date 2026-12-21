@@ -31,7 +31,7 @@ PLATFORMS = {
     "dailymotion.com":   {"name": "Dailymotion",     "icon": "dailymotion","color":"#0066DC", "category": "video"},
     "mixcloud.com":      {"name": "Mixcloud",        "icon": "mixcloud",  "color": "#5000FF", "category": "audio"},
     "audiomack.com":     {"name": "Audiomack",       "icon": "audiomack", "color": "#FFA200", "category": "audio"},
-    "Likee":             {"name": "Likee",           "icon": "likee",     "color": "#FF3366", "category": "social"},
+    "likee.com":         {"name": "Likee",           "icon": "likee",     "color": "#FF3366", "category": "social"},
     "snapchat.com":      {"name": "Snapchat",        "icon": "snapchat",  "color": "#FFFC00", "category": "social"},
     "loom.com":          {"name": "Loom",            "icon": "loom",      "color": "#625DF5", "category": "video"},
     "streamable.com":    {"name": "Streamable",      "icon": "streamable", "color":"#0B84FF", "category": "video"},
@@ -76,22 +76,33 @@ AUDIO_SERVICES = [
 ]
 
 
-def detect_platform(url: str) -> dict:
-    """Определяет платформу по URL. Возвращает {name, icon, color, category}."""
+def _parse_url(url: str):
+    """Возвращает (host без www., path) или (None, None) при ошибке."""
     try:
         parsed = urlparse(url if "://" in url else f"https://{url}")
-        host = parsed.hostname or ""
-        host = host.lower().lstrip("www.")
     except Exception:
+        return None, None
+    host = (parsed.hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    return host, parsed.path
+
+
+def detect_platform(url: str) -> dict:
+    """Определяет платформу по URL. Возвращает {name, icon, color, category}."""
+    host, path = _parse_url(url)
+    if host is None:
         return {"name": "Unknown", "icon": "globe", "color": "#888888", "category": "unknown"}
 
     if "youtube.com" in host or "youtu.be" in host:
-        if "/shorts/" in parsed.path:
+        if "/shorts/" in path:
             return {"name": "YouTube Shorts", "icon": "youtube", "color": "#FF0000", "category": "video"}
         return {"name": "YouTube", "icon": "youtube", "color": "#FF0000", "category": "video"}
 
     for domain, info in PLATFORMS.items():
-        if domain in host:
+        if "/" in domain:
+            continue
+        if host == domain or host.endswith("." + domain):
             return info
 
     return {"name": host, "icon": "globe", "color": "#888888", "category": "unknown"}
@@ -99,14 +110,16 @@ def detect_platform(url: str) -> dict:
 
 def is_blocked(url: str) -> tuple:
     """Проверяет заблокирована ли платформа. Возвращает (bool, reason)."""
-    try:
-        parsed = urlparse(url if "://" in url else f"https://{url}")
-        host = (parsed.hostname or "").lower().lstrip("www.")
-    except Exception:
+    host, path = _parse_url(url)
+    if host is None:
         return False, ""
 
+    full = f"{host}{path}"
     for blocked in BLOCKED_DOMAINS:
-        if blocked in host:
+        if "/" in blocked:
+            if full.startswith(blocked):
+                return True, f"Площадка '{blocked}' не поддерживается"
+        elif host == blocked or host.endswith("." + blocked):
             return True, f"Площадка '{blocked}' не поддерживается"
 
     return False, ""

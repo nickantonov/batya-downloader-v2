@@ -1,3 +1,7 @@
+# Batya Downloader v2.0
+# Copyright (c) 2026 Borodachamba Studio by Nick Antonov.
+# Licensed under the GNU General Public License v3. See LICENSE.
+
 import sys
 import os
 import time
@@ -35,10 +39,31 @@ LOGO_ICO = Path(__file__).parent / "logo.ico"
 LOGO_PNG = Path(__file__).parent / "logo.png"
 
 hwnd_ref = [None]
+window_ref = [None]
 
 
 def _log(msg):
     print(f"[Batya] {msg}", flush=True)
+    try:
+        from backend.applog import log as _flog
+        _flog(f"MAIN {msg}")
+    except Exception:
+        pass
+
+
+def _kill_process_tree():
+    """Принудительно завершает процесс вместе с дочерними (ffmpeg, webview и т.д.)."""
+    _log("Завершение процесса...")
+    try:
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(os.getpid())],
+            capture_output=True,
+            timeout=5,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except Exception:
+        pass
+    os._exit(0)
 
 
 def _window_hwnd():
@@ -311,9 +336,30 @@ class Api:
             _log(f"maximize: {ww}x{wh}")
         return True
 
+    def choose_folder(self, initial_dir=None):
+        """Открывает системный диалог выбора папки через pywebview."""
+        win = window_ref[0]
+        if not win:
+            return None
+        try:
+            import webview
+            directory = initial_dir if initial_dir and os.path.isdir(initial_dir) else os.path.join(os.path.expanduser("~"), "Downloads")
+            if not os.path.isdir(directory):
+                directory = os.path.expanduser("~")
+            result = win.create_file_dialog(
+                webview.FOLDER_DIALOG,
+                directory=directory,
+                allow_multiple=False,
+            )
+            if result:
+                return result[0] if isinstance(result, (list, tuple)) else str(result)
+        except Exception as e:
+            _log(f"Ошибка выбора папки: {e}")
+        return None
+
     def close(self):
         _log("close() вызван из JS")
-        os._exit(0)
+        _kill_process_tree()
 
     def get_clipboard(self):
         """Читает текст из буфера обмена через WinAPI (без запроса разрешения)."""
@@ -449,6 +495,7 @@ def main():
             easy_drag=False,
             js_api=Api(),
         )
+        window_ref[0] = window
 
         def _on_shown():
             hwnd = _window_hwnd()
@@ -460,7 +507,7 @@ def main():
 
         def _on_closed():
             _log("Окно закрыто, выход...")
-            os._exit(0)
+            _kill_process_tree()
 
         window.events.shown += _on_shown
         window.events.closed += _on_closed
@@ -468,6 +515,7 @@ def main():
         _log("Запуск pywebview...")
         webview.start(gui="edgechromium", debug=False, private_mode=False)
         _log("pywebview завершён")
+        _kill_process_tree()
 
     except Exception as e:
         _log(f"Ошибка pywebview: {e}")

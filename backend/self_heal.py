@@ -53,6 +53,23 @@ def is_outdated() -> bool:
     return compare(cur, lat) < 0
 
 
+def _wheel_url(version: str):
+    """Возвращает URL wheel-файла yt-dlp из PyPI JSON API."""
+    try:
+        req = urllib.request.Request(
+            f"https://pypi.org/pypi/yt-dlp/{version}/json",
+            headers={"User-Agent": "BatyaDownloader/4.0"},
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read())
+        for item in data.get("urls", []):
+            if item.get("filename", "").endswith(".whl") and item.get("url"):
+                return item["url"]
+    except Exception:
+        return None
+    return None
+
+
 def update_yt_dlp(status_cb=None):
     lat = get_latest_version()
     if not lat:
@@ -61,7 +78,9 @@ def update_yt_dlp(status_cb=None):
     if status_cb:
         status_cb(f"Скачиваю yt-dlp {lat}...")
 
-    url = f"https://files.pythonhosted.org/packages/py3/y/yt_dlp/yt_dlp-{lat}-py3-none-any.whl"
+    url = _wheel_url(lat)
+    if not url:
+        return None
     tmp_whl = os.path.join(USER_PKG_DIR, f"yt_dlp-{lat}.whl")
 
     os.makedirs(USER_PKG_DIR, exist_ok=True)
